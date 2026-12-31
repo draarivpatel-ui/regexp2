@@ -869,3 +869,51 @@ func TestUnicodeClassNegationAndAny(t *testing.T) {
 		t.Error("ECMAScript should not accept a negated property name")
 	}
 }
+
+func TestRE2FindNextMatchSkipsAbuttingEmptyMatch(t *testing.T) {
+	// Go's regexp ignores an empty match that abuts the previous match.
+	// RE2 mode follows Go here, like FindAllStringIndex already does.
+	patterns := []string{`a*`, `a*?`, `\b`, `^`, `(?:a|)`, `x{0,2}`}
+	inputs := []string{"", "a", "aa", "aabaa", "ab cd", "yxz", "aaa\nbbb"}
+	for _, pat := range patterns {
+		for _, input := range inputs {
+			re := MustCompile(pat, RE2)
+			var got []string
+			m, err := re.FindStringMatch(input)
+			if err != nil {
+				t.Fatalf("pattern %q input %q: %v", pat, input, err)
+			}
+			for m != nil {
+				got = append(got, m.String())
+				if m, err = re.FindNextMatch(m); err != nil {
+					t.Fatalf("pattern %q input %q: %v", pat, input, err)
+				}
+			}
+			want := regexp.MustCompile(pat).FindAllString(input, -1)
+			if !slices.Equal(got, want) {
+				t.Errorf("pattern %q input %q: iteration gave %q, Go regexp gives %q", pat, input, got, want)
+			}
+		}
+	}
+}
+
+func TestFindNextMatchDefaultKeepsAbuttingEmptyMatch(t *testing.T) {
+	// Default mode follows .NET, whose NextMatch returns an empty match
+	// that abuts the previous one. Only RE2 mode skips it.
+	re := MustCompile(`a*`)
+	var got []string
+	m, err := re.FindStringMatch("aa")
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	for m != nil {
+		got = append(got, m.String())
+		if m, err = re.FindNextMatch(m); err != nil {
+			t.Fatalf("Unexpected error: %v", err)
+		}
+	}
+	want := []string{"aa", ""}
+	if !slices.Equal(got, want) {
+		t.Errorf("default mode iteration gave %q, want %q", got, want)
+	}
+}

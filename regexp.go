@@ -468,6 +468,14 @@ func (re *Regexp) FindNextMatch(m *Match) (*Match, error) {
 		next.landmarks, runner.landmarks = runner.landmarks, nil
 		m.text.landmarkMatch.Store(next)
 	}
+	if err == nil && next != nil && re.options&RE2 != 0 && re.options&ECMAScript == 0 && re.options&RightToLeft == 0 &&
+		next.RuneLength == 0 && next.RuneIndex == m.RuneIndex+m.RuneLength {
+		// Go's regexp ignores an empty match that abuts the previous one, and
+		// FindAllStringIndex already skips these. RE2 mode follows Go here:
+		// continue the iteration from the ignored match, which searches one
+		// rune past it. Default and ECMAScript modes keep their behavior.
+		return re.FindNextMatch(next)
+	}
 	return next, err
 }
 
